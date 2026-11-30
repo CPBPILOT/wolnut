@@ -1,26 +1,28 @@
-from dataclasses import dataclass, field
-from typing import Union
-import yaml
 import logging
-import os
-import sys
+import yaml
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional
 
 from wolnut.client import (
     BaseClientConfig,
     ClientConfig,
     create_client_config,
 )
-from wolnut.client import WolClientConfig
-from wolnut.client import IdracClientConfig
-from wolnut.client import IloClientConfig
-from wolnut.client import IpmiClientConfig
+from wolnut.state import DEFAULT_STATE_FILEPATH
 
 logger = logging.getLogger("wolnut")
+
+DEFAULT_CONFIG_FILEPATHS = ["/config/config.yaml", "./config.yaml"]
+DEFAULT_LOG_LEVEL = "INFO"
 
 
 @dataclass
 class NutConfig:
     ups: str
+    port: int = 3493
+    timeout: int = 5
     username: str | None = None
     password: str | None = None
 
@@ -36,31 +38,42 @@ class WakeOnConfig:
 @dataclass
 class WolnutConfig:
     nut: NutConfig
+    status_file: str
     poll_interval: int = 10
     wake_on: WakeOnConfig = field(default_factory=WakeOnConfig)
     clients: list[ClientConfig] = field(default_factory=list)
     log_level: str = "INFO"
 
 
-def load_config(path: str | None = None) -> WolnutConfig:
-    if path is None:
-        # Prefer /config/config.yaml if it exists
-        default_path = "/config/config.yaml"
-        if os.path.exists(default_path):
-            path = default_path
-        else:
-            path = "config.yaml"
+def find_state_file(state_file: Optional[str] = None) -> str:
+    """Find an existing state file or return a writable default path."""
+    path = Path(state_file or DEFAULT_STATE_FILEPATH)
+    if not state_file:
+        logger.warning("No state file specified, using default: %s", path)
 
+    # Ensure the parent directory exists
     try:
-        with open(path, "r") as f:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        logger.error("Could not create directory for state file '%s': %s", path, e)
+        # Depending on desired behavior, you might want to exit or raise here.
+
+    return str(path)
+
+
+def load_config(
+    config_path: str, status_path: str = None, verbose: bool = False
+) -> Optional[WolnutConfig]:
+    try:
+        with open(config_path, "r") as f:
             raw = yaml.safe_load(f)
         validate_config(raw)
     except FileNotFoundError:
-        logger.error("Config file not found at '%s'.", path)
-        sys.exit(1)
-    except Exception as e:
-        logger.error("Failed to load or parse config file: %s", e)
-        sys.exit(1)
+        logger.error("Config file not found at '%s'.", config_path)
+        return None
+    except Exception:
+        logger.exception("Failed to load or parse config file: '%s'.\n", config_path)
+        return None
 
     # LOGGING...
     nut = NutConfig(**raw["nut"])
@@ -68,15 +81,18 @@ def load_config(path: str | None = None) -> WolnutConfig:
     # get wake_on or use defaults
     wake_on = WakeOnConfig(**raw.get("wake_on", {}))
 
-    # LOGGING...
+    # Determine status file path: CLI arg > config file > default
+    final_status_path = status_path or raw.get("status_file")
+    # find_state_file will handle None and also ensure the directory exists
+    final_status_path = find_state_file(final_status_path)
 
     clients: list[ClientConfig] = []
     for raw_client in raw["clients"]:
         try:
             client = create_client_config(raw_client)
-            client.post_process()  # Post-process client config
+            client.post_process()  # e.g. resolve `mac: auto`
             clients.append(client)
-        except Exception as e:
+        except ValueError as e:
             logger.error("Failed to load client %s: %s", raw_client.get("name", "?"), e)
 
     wolnut_config = WolnutConfig(
@@ -84,14 +100,12 @@ def load_config(path: str | None = None) -> WolnutConfig:
         poll_interval=raw.get("poll_interval", 10),
         wake_on=wake_on,
         clients=clients,
-        log_level=raw.get("log_level", "INFO").upper(),
+        log_level=raw.get("log_level", DEFAULT_LOG_LEVEL).upper(),
+        status_file=final_status_path,
     )
-
     logger.info("Config Imported Successfully")
     for client in wolnut_config.clients:
         logger.info(client.description())
-
-    logger.info("WOLnut is ready to go!")
 
     return wolnut_config
 
@@ -103,5 +117,8 @@ def validate_config(raw: dict):
     if "nut" not in raw or "ups" not in raw["nut"]:
         raise ValueError("Missing required field: 'nut.ups'")
 
-    for i, client in enumerate(raw.get("clients", [])):
-        BaseClientConfig.validate_raw(client)
+    if "status_file" not in raw:
+        logger.warning("No 'status_file' specified in config, using default.")
+
+    for i, client in enumerate(raw["clients"]):
+        BaseClientConfig.validate_raw(client, i)

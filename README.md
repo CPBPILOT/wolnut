@@ -4,6 +4,14 @@
 
 wolnut... get it?
 
+
+>[!IMPORTANT]
+>Help Wanted
+>
+>This project is no longer actively maintained by me. As a non-developer that stays very busy with content creation, I'm just not equipped to stay on top of this and make it a very useful project. So, I'm looking for someone interested in taking over its ongoing development and maintenance. I'm open to bringing on a new maintainer for this repository or having someone continue the project through an independent fork. 
+>
+>If you're interested, send an email to info@hardwarehaven.media with the subject line "WOLNUT".
+
 ## What It Does
 
 When a UPS (connected to NUT) switches to battery power, WOLNUT:
@@ -27,21 +35,11 @@ This helps reboot systems automatically after a controlled shutdown caused by a 
 
 ---
 
-## Docker
+## Quickstart
 
-WOLNUT looks for /config/config.yaml on startup. 
+See the [Quickstart](docs/quickstart.md) guide.
 
-```bash
-mkdir ~/wolnut
-touch config.yaml
-```
-Then copy the example.config.yaml as a starting point. 
-### Docker Run
-```bash
-docker run -d \
-  --name wolnut \
-  --restart unless-stopped \
-  -v ~/wolnut:/config \
-  --network host \
-  hardwarehaven/wolnut:latest
-```
+### Docker Compose
+
+See [docker-compose.yml](docker-compose.yml) for an example docker compose file
+

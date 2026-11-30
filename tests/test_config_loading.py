@@ -20,6 +20,7 @@ def test_config_loading():
     # Create a temporary config file
     test_config = {
         "log_level": "INFO",
+        "status_file": os.path.join(tempfile.gettempdir(), "wolnut_test_state.json"),
         "nut": {"ups": "ups@localhost", "username": "upsmon", "password": "password"},
         "poll_interval": 15,
         "wake_on": {
@@ -76,6 +77,7 @@ def test_config_loading():
     }
 
     expected = WolnutConfig(
+        status_file=test_config["status_file"],
         nut=NutConfig(ups="ups@localhost", username="upsmon", password="password"),
         poll_interval=15,
         wake_on=WakeOnConfig(

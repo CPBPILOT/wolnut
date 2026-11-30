@@ -1,6 +1,9 @@
-import time
+import click
 import logging
-from wolnut.config import load_config
+import os
+import time
+
+from wolnut.config import load_config, DEFAULT_CONFIG_FILEPATHS
 from wolnut.state import ClientStateTracker
 from wolnut.monitor import get_ups_status, is_client_online
 
@@ -8,11 +11,25 @@ from wolnut.monitor import get_ups_status, is_client_online
 logger = logging.getLogger("wolnut")
 
 
-def main():
-    """MAIN LOOP"""
-    config = load_config()
+def configure_logger(level: str):
+    """
+    Configures the root logger's level.
+    Needed for unit testing since logging.basicConfig is a no-op if the root logger already has handlers.
+    """
+    logger.setLevel(level)
 
-    logger.setLevel(config.log_level)
+
+def get_battery_percent(ups_status):
+    return round(float(ups_status.get("battery.charge", 100)))
+
+
+def main(config_file: str, status_file: str, verbose: bool = False) -> int:
+    """MAIN LOOP"""
+    config = load_config(config_file, status_path=status_file, verbose=verbose)
+    if not config:
+        return 1
+
+    configure_logger(config.log_level)
     logger.info("WOLNUT started. Monitoring UPS: %s", config.nut.ups)
 
     on_battery = False
@@ -23,20 +40,20 @@ def main():
     restoration_event_start = None
     wol_being_sent = False
 
-    state_tracker = ClientStateTracker(config.clients)
+    state_tracker = ClientStateTracker(config.clients, status_file=config.status_file)
     if state_tracker.was_ups_on_battery():
         logger.info("WOLNUT is resuming from a UPS battery event")
         restoration_event = True
         # state_tracker.reset()
 
     ups_status = get_ups_status(config.nut.ups)
-    battery_percent = int(ups_status.get("battery.charge", 100))
+    battery_percent = get_battery_percent(ups_status)
     power_status = ups_status.get("ups.status", "OL")
     logger.info("UPS power status: %s, Battery: %s%%", power_status, battery_percent)
 
     while True:
         ups_status = get_ups_status(config.nut.ups)
-        battery_percent = int(ups_status.get("battery.charge", 100))
+        battery_percent = get_battery_percent(ups_status)
         power_status = ups_status.get("ups.status", "OL")
 
         logger.debug(
@@ -65,7 +82,7 @@ def main():
 
             if battery_percent < config.wake_on.min_battery_percent:
                 logger.info(
-                    """Power restored, but battery still below 
+                    """Power restored, but battery still below
                     minimum percentage (%s%%/%s%%). Waiting...""",
                     battery_percent,
                     config.wake_on.min_battery_percent,
@@ -120,11 +137,11 @@ def main():
                                 client.name,
                                 client.type,
                             )
-                            if client.send_power_on():
+                            if client.send_power_on_signal():
                                 state_tracker.mark_wol_sent(client.name)
                         else:
                             logger.debug(
-                                "Waiting to retry power on attemt for %s (delay not reached)",
+                                "Waiting to retry power on attempt for %s (delay not reached)",
                                 client.name,
                             )
 
@@ -159,11 +176,48 @@ def main():
             recorded_down_clients.clear()
             recorded_up_clients.clear()
 
+        state_tracker.save_state()
+
         if not on_battery:
             time.sleep(config.poll_interval)
         else:
             time.sleep(2)
 
 
-if __name__ == "__main__":
-    main()
+@click.command()
+@click.option(
+    "--config-file",
+    envvar="WOLNUT_CONFIG_FILE",
+    help="The configuration filepath to load. Can also be set with WOLNUT_CONFIG_FILE env var.",
+)
+@click.option(
+    "--status-file",
+    envvar="WOLNUT_STATUS_FILE",
+    help="The status filepath to load. Can also be set with WOLNUT_STATUS_FILE env var.",
+)
+@click.option("--verbose", is_flag=True, help="Enable verbose logging")
+def wolnut(config_file: str | None, status_file: str | None, verbose: bool) -> int:
+    """A service to send Wake-on-LAN packets to clients after a power outage."""
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+    )
+
+    if verbose:
+        configure_logger("DEBUG")
+
+    if config_file is None:
+        for path in DEFAULT_CONFIG_FILEPATHS:
+            if os.path.exists(path):
+                config_file = path
+                break
+        if config_file is None:
+            click.echo(
+                "No config file found. Checked default paths and WOLNUT_CONFIG_FILE env var."
+            )
+            raise click.Abort()
+
+    exit_code = main(config_file, status_file, verbose)
+    if exit_code != 0:
+        # main() will log the specific error, so we just abort.
+        raise click.Abort()
