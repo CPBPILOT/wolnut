@@ -34,6 +34,7 @@ This helps reboot systems automatically after a controlled shutdown caused by a 
 - Runs as a standalone Python service or Docker container
 - Powers on servers through Wake-on-LAN, Dell iDRAC, HPE iLO, or IPMI (Supermicro, ASUS, and other BMCs)
 - Web UI for setup and monitoring. No YAML editing required
+- Notifications by email and/or [ntfy](https://ntfy.sh) when power is lost, machines shut down, and when they're powered back on
 
 ---
 
@@ -42,7 +43,7 @@ This helps reboot systems automatically after a controlled shutdown caused by a 
 WOLNUT serves a web interface on port **8080** (`http://<host>:8080`):
 
 - **Dashboard**: UPS power and battery, each client's online status, and a manual "Power on" button
-- **Setup**: NUT server (with a *Test* button), wake timings, and clients (with *Ping*, *Find MAC*, and a read-only *Test login* for iDRAC / iLO / IPMI)
+- **Setup**: NUT server (with a *Test* button), wake timings, notifications (with *Send test*), and clients (with *Ping*, *Find MAC*, and a read-only *Test login* for iDRAC / iLO / IPMI)
 - **Log**: live activity
 
 Saving in the UI writes `/config/config.yaml` (the previous file is kept as `config.yaml.bak`), and WOLNUT picks up the change right away, without a restart. Comments in the file are not preserved. Stored passwords are never sent to the browser.

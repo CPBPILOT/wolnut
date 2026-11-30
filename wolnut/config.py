@@ -12,6 +12,7 @@ from wolnut.client import (
     ClientConfig,
     create_client_config,
 )
+from wolnut.notify import NotificationsConfig, parse_notifications
 from wolnut.state import DEFAULT_STATE_FILEPATH
 
 logger = logging.getLogger("wolnut")
@@ -54,6 +55,7 @@ class WolnutConfig:
     # If wolnut restarts mid-outage, False keeps the saved list of clients that
     # were online before power was lost, so they still get woken.
     reset_state_on_resume: bool = False
+    notifications: NotificationsConfig = field(default_factory=NotificationsConfig)
 
 
 def find_state_file(state_file: Optional[str] = None) -> str:
@@ -106,6 +108,14 @@ def load_config(
         except ValueError as e:
             logger.error("Failed to load client %s: %s", raw_client.get("name", "?"), e)
 
+    # A mistake here must never stop wolnut from waking clients:
+    # log it and carry on without notifications.
+    try:
+        notifications = parse_notifications(raw.get("notifications"))
+    except ValueError as e:
+        logger.error("Notifications disabled, invalid settings: %s", e)
+        notifications = NotificationsConfig()
+
     wolnut_config = WolnutConfig(
         nut=nut,
         poll_interval=raw.get("poll_interval", 10),
@@ -114,6 +124,7 @@ def load_config(
         log_level=raw.get("log_level", DEFAULT_LOG_LEVEL).upper(),
         status_file=final_status_path,
         reset_state_on_resume=raw.get("reset_state_on_resume", False),
+        notifications=notifications,
     )
     logger.info("Config Imported Successfully")
     for client in wolnut_config.clients:
@@ -161,6 +172,8 @@ def validate_config_strict(raw: dict):
         if key not in WakeOnConfig.__dataclass_fields__:
             raise ValueError(f"Unknown wake_on setting: '{key}'")
         _check_int(value, f"wake_on.{key}", 0)
+
+    parse_notifications(raw.get("notifications"))
 
     names = set()
     for client in raw["clients"]:

@@ -19,6 +19,22 @@ wake_on:
   client_timeout_sec: 600     # Time to wait for client to come back online before logging an error
   reattempt_delay: 30         # Minimum time (in seconds) between WOL attempts per client
 
+# Optional: notifications on power events (power lost, clients shut down,
+# power restored, power-on sent/failed, clients back). Use either or both.
+# notifications:
+#   ntfy:
+#     server: https://ntfy.sh         # or your own ntfy server
+#     topic: my-wolnut-alerts         # subscribe to this in the ntfy app
+#     # token: tk_xxxxxxxx            # only if the topic needs a login
+#   email:
+#     host: smtp.gmail.com
+#     port: 587
+#     security: starttls              # starttls | ssl | none
+#     username: you@gmail.com
+#     password: "app-password"
+#     from: you@gmail.com
+#     to: you@gmail.com, other@example.com
+
 clients:
   - name: "Server A"                # Human-readable name
     type: wol                     # Power-on method: wol, idrac, ilo, ipmi

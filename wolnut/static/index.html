@@ -68,6 +68,7 @@
   button.btn.danger { color: var(--bad); }
   button.btn.small { padding: 4px 10px; font-size: 13px; }
   button.btn:disabled { opacity: .55; cursor: default; }
+  h3.sub { font-size: 13px; margin: 16px 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
   .client { border: 1px solid var(--border); border-radius: 8px; padding: 14px; margin-bottom: 12px; }
   .client-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
   .client-head strong { flex: 1; }
@@ -159,6 +160,37 @@
           <label class="check" style="margin-top:4px"><input type="checkbox" id="resume_wake"> Still wake clients if WOLNUT itself restarts during an outage</label>
           <div class="help">Keep this on if the machine running WOLNUT can lose power too. It remembers which clients were running before the outage and wakes them once power is back.</div>
         </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Notifications</h2>
+      <p class="hint">Get told when power is lost, when machines shut down, and when they're powered back on. Use email, ntfy, or both, or leave everything blank for no notifications.</p>
+      <h3 class="sub">ntfy</h3>
+      <div class="grid">
+        <div><label for="ntfy-server">Server</label><input id="ntfy-server" placeholder="https://ntfy.sh"><div class="help">ntfy.sh or your own ntfy server.</div></div>
+        <div><label for="ntfy-topic">Topic</label><input id="ntfy-topic" placeholder="my-wolnut-alerts" autocomplete="off"><div class="help">Subscribe to this topic in the ntfy app. On ntfy.sh, pick something hard to guess.</div></div>
+        <div><label for="ntfy-token">Access token <span class="opt">(optional)</span></label><input id="ntfy-token" type="password" autocomplete="new-password"><div class="help">Only if your topic requires a login.</div></div>
+      </div>
+      <h3 class="sub">Email</h3>
+      <div class="grid">
+        <div><label for="mail-host">SMTP server</label><input id="mail-host" placeholder="smtp.gmail.com"></div>
+        <div><label for="mail-port">Port</label><input id="mail-port" type="number" min="1" max="65535" placeholder="587"></div>
+        <div><label for="mail-security">Security</label>
+          <select id="mail-security">
+            <option value="starttls">STARTTLS (usually port 587)</option>
+            <option value="ssl">SSL/TLS (usually port 465)</option>
+            <option value="none">None (port 25, local relays only)</option>
+          </select></div>
+        <div><label for="mail-user">Username <span class="opt">(optional)</span></label><input id="mail-user" autocomplete="off"></div>
+        <div><label for="mail-pass">Password <span class="opt">(optional)</span></label><input id="mail-pass" type="password" autocomplete="new-password"><div class="help">For Gmail and Microsoft 365, use an app password.</div></div>
+        <div><label for="mail-from">From <span class="opt">(optional)</span></label><input id="mail-from" placeholder="wolnut@example.com"></div>
+        <div style="grid-column: 1 / -1"><label for="mail-to">To</label><input id="mail-to" placeholder="you@example.com, other@example.com"><div class="help">Separate multiple addresses with commas.</div></div>
+      </div>
+      <div style="margin-top:14px">
+        <button class="btn" id="test-notify">Send test</button>
+        <span class="help" style="margin-left:8px">Uses what's in the form, so you can test before saving.</span>
+        <div class="result" id="notify-result"></div>
       </div>
     </div>
 
@@ -396,6 +428,7 @@ function collectConfig() {
     poll_interval: intOrUndef("poll_interval"),
     reset_state_on_resume: !$("#resume_wake").checked,
     wake_on: { ...(base.wake_on || {}), ...wake_on },
+    notifications: collectNotifications(base.notifications),
     clients: $$("#clients .client").map(card => {
       const type = $(".f-type", card).value;
       const c = { name: $(".f-name", card).value.trim(), type, host: $(".f-host", card).value.trim() };
@@ -412,6 +445,43 @@ function collectConfig() {
   };
   if (cfg.poll_interval === undefined) delete cfg.poll_interval;
   return cfg;
+}
+
+function collectNotifications(base = {}) {
+  const port = $("#mail-port").value.trim();
+  return {
+    ...base,
+    ntfy: {
+      ...(base.ntfy || {}),
+      server: $("#ntfy-server").value.trim() || "https://ntfy.sh",
+      topic: $("#ntfy-topic").value.trim(),
+      token: $("#ntfy-token").value,
+    },
+    email: {
+      ...(base.email || {}),
+      host: $("#mail-host").value.trim(),
+      port: port === "" ? undefined : Number(port),
+      security: $("#mail-security").value,
+      username: $("#mail-user").value.trim(),
+      password: $("#mail-pass").value,
+      from: $("#mail-from").value.trim(),
+      to: $("#mail-to").value.trim(),
+    },
+  };
+}
+
+function fillNotifications(n = {}) {
+  const ntfy = n.ntfy || {}, mail = n.email || {};
+  $("#ntfy-server").value = ntfy.server ?? "";
+  $("#ntfy-topic").value = ntfy.topic ?? "";
+  $("#ntfy-token").value = ntfy.token ?? "";
+  $("#mail-host").value = mail.host ?? "";
+  $("#mail-port").value = mail.port ?? "";
+  $("#mail-security").value = mail.security || "starttls";
+  $("#mail-user").value = mail.username ?? "";
+  $("#mail-pass").value = mail.password ?? "";
+  $("#mail-from").value = mail.from ?? "";
+  $("#mail-to").value = Array.isArray(mail.to) ? mail.to.join(", ") : (mail.to ?? "");
 }
 
 function markDirty() {
@@ -433,6 +503,7 @@ async function loadConfig() {
   $("#poll_interval").value = cfg.poll_interval ?? 10;
   $("#log_level").value = (cfg.log_level || "INFO").toUpperCase();
   $("#resume_wake").checked = !cfg.reset_state_on_resume;
+  fillNotifications(cfg.notifications);
   $("#clients").innerHTML = "";
   (cfg.clients || []).forEach(c => addClientCard(c));
   dirty = false;
@@ -453,6 +524,16 @@ $("#test-nut").addEventListener("click", async () => {
     const r = await api("/api/test/nut", { method: "POST", body: { ups: $("#nut-ups").value.trim() } });
     showResult(out, true, `Connected${r.model ? " to " + r.model : ""}: ${r.status}, battery ${r.battery ?? "?"}%`);
   } catch (e) { showResult(out, false, e.message); }
+});
+
+$("#test-notify").addEventListener("click", async () => {
+  const out = $("#notify-result"), btn = $("#test-notify");
+  out.className = "result"; out.textContent = "Sending…"; btn.disabled = true;
+  try {
+    const r = await api("/api/test/notify", { method: "POST", body: { notifications: collectNotifications(baseCfg.notifications) } });
+    showResult(out, r.ok, r.results.map(x => `${x.channel}: ${x.ok ? "sent, check that it arrived" : x.detail}`).join(" · "));
+  } catch (e) { showResult(out, false, e.message); }
+  finally { btn.disabled = false; }
 });
 
 $("#save-config").addEventListener("click", async () => {

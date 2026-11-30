@@ -12,6 +12,7 @@ from wolnut.config import (
 )
 from wolnut.state import ClientStateTracker
 from wolnut.monitor import get_ups_status, is_client_online
+from wolnut.notify import notifier
 
 
 logger = logging.getLogger("wolnut")
@@ -51,6 +52,15 @@ class Monitor:
         self.restoration_event_start = None
         self.wol_being_sent = False
         self.first_start = True
+        # notification bookkeeping for the current outage
+        self.notified_down = set()   # clients we reported as shut down
+        self.powered_on = set()      # clients we sent a power-on to
+        self.notified_fail = set()   # clients whose power-on failed (reported once)
+
+    def _end_event(self):
+        self.notified_down.clear()
+        self.powered_on.clear()
+        self.notified_fail.clear()
 
     def run_forever(self, config_file: str, status_file: str | None, verbose: bool) -> int:
         """Load the config and monitor; reload whenever the web UI saves it."""
@@ -102,6 +112,7 @@ class Monitor:
 
     def run(self, config):
         logger.info("WOLNUT started. Monitoring UPS: %s", config.nut.ups)
+        notifier.configure(config.notifications)
 
         state_tracker = ClientStateTracker(config.clients, status_file=config.status_file)
         if self.first_start:
@@ -147,6 +158,14 @@ class Monitor:
                 state_tracker.set_ups_on_battery(True, battery_percent)
                 self.on_battery = True
                 logger.warning("UPS switched to battery power.")
+                self._end_event()
+                up = [c.name for c in config.clients if state_tracker.is_online(c.name)]
+                notifier.notify(
+                    f"Power lost: UPS on battery ({battery_percent}%)",
+                    "The UPS switched to battery power.\n\n"
+                    + (f"Running now, and will be powered back on afterwards: {', '.join(up)}."
+                       if up else "No clients were running."),
+                    priority=4, tags=["zap"])
 
             # Power Restoration Event
             elif ("OL" in power_status and self.on_battery) or self.restoration_event:
@@ -156,6 +175,17 @@ class Monitor:
 
                 if not self.restoration_event_start:
                     self.restoration_event_start = time.time()
+                    to_wake = [c.name for c in config.clients
+                               if state_tracker.was_online_before_shutdown(c.name)
+                               and not state_tracker.is_online(c.name)]
+                    notifier.notify(
+                        f"Power restored ({battery_percent}% battery)",
+                        "The UPS is back on mains power.\n\n"
+                        + (f"Will power on {', '.join(to_wake)} once the battery is at least "
+                           f"{config.wake_on.min_battery_percent}% and after "
+                           f"{config.wake_on.restore_delay_sec}s."
+                           if to_wake else "No clients need powering on."),
+                        tags=["electric_plug"])
 
                 if battery_percent < config.wake_on.min_battery_percent:
                     detail = (f"Power restored, waiting for battery to reach "
@@ -201,6 +231,10 @@ class Monitor:
                         if state_tracker.is_online(client.name):
                             if client.name not in self.recorded_up_clients:
                                 logger.info("%s is online.", client.name)
+                                if client.name in self.powered_on or client.name in self.notified_down:
+                                    notifier.notify(f"{client.name} is back online",
+                                                    f"{client.name} ({client.host}) is responding again.",
+                                                    tags=["white_check_mark"])
                                 self.recorded_down_clients.discard(client.name)
                                 self.recorded_up_clients.update({client.name})
                             continue
@@ -217,6 +251,18 @@ class Monitor:
                                 )
                                 if client.send_power_on_signal():
                                     state_tracker.mark_wol_sent(client.name)
+                                    if client.name not in self.powered_on:
+                                        self.powered_on.add(client.name)
+                                        notifier.notify(f"Powering on {client.name}",
+                                                        f"Sent a power-on to {client.name} via {client.type}.",
+                                                        tags=["arrow_forward"])
+                                elif client.name not in self.notified_fail:
+                                    self.notified_fail.add(client.name)
+                                    notifier.notify(f"Power-on failed for {client.name}",
+                                                    f"Could not send a power-on to {client.name} via "
+                                                    f"{client.type}. wolnut will keep retrying; "
+                                                    "check the log for details.",
+                                                    priority=4, tags=["x"])
                             else:
                                 logger.debug(
                                     "Waiting to retry power on attempt for %s (delay not reached)",
@@ -225,6 +271,11 @@ class Monitor:
 
                     if len(self.recorded_down_clients) == 0:
                         logger.info("Power Restored and all clients are back online!")
+                        if self.powered_on or self.notified_down:
+                            notifier.notify("All clients are back online",
+                                            "Every client that was running before the outage is back.",
+                                            tags=["tada"])
+                        self._end_event()
                         self.restoration_event = False
                         self.restoration_event_start = None
                         state_tracker.reset()
@@ -242,6 +293,13 @@ class Monitor:
                                     "%s failed to come back online within timeout period.",
                                     client,
                                 )
+                            missing = sorted(self.recorded_down_clients)
+                            notifier.notify(
+                                "Clients did not come back online",
+                                f"Still offline after {config.wake_on.client_timeout_sec}s: "
+                                f"{', '.join(missing)}. wolnut has stopped trying; check these machines.",
+                                priority=4, tags=["warning"])
+                            self._end_event()
                             self.restoration_event = False
                             self.restoration_event_start = None
                             self.wol_being_sent = False
@@ -251,6 +309,17 @@ class Monitor:
                 state_tracker.set_ups_on_battery(False)
                 self.recorded_down_clients.clear()
                 self.recorded_up_clients.clear()
+
+            if self.on_battery:
+                for client in config.clients:
+                    if (client.name not in self.notified_down
+                            and state_tracker.was_online_before_shutdown(client.name)
+                            and not state_tracker.is_online(client.name)):
+                        self.notified_down.add(client.name)
+                        notifier.notify(f"{client.name} shut down",
+                                        f"{client.name} ({client.host}) went offline during the outage. "
+                                        "wolnut will power it back on when power returns.",
+                                        tags=["small_red_triangle_down"])
 
             state_tracker.save_state()
 

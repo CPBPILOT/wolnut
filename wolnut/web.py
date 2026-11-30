@@ -19,12 +19,17 @@ from wolnut.config import (
     validate_config_strict,
 )
 from wolnut.monitor import get_ups_status, is_client_online
+from wolnut.notify import parse_notifications, send_test
 from wolnut.utils import resolve_mac_from_host
 
 logger = logging.getLogger("wolnut")
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
-MASK = "********"  # stands in for a stored password; never sent to the browser
+MASK = "********"
+# (channel, key) of secrets inside `notifications:`
+NOTIFY_SECRETS = [("email", "password"), ("ntfy", "token"), ("ntfy", "password")]
+# what identifies where a channel's secret is sent
+NOTIFY_DESTINATION = {"email": "host", "ntfy": "server"}  # stands in for a stored password; never sent to the browser
 SAFE_HOST = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\-]*$")
 SAFE_UPS = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@:\-]*$")
 
@@ -69,11 +74,21 @@ def _masked(raw: dict) -> dict:
             client["password"] = MASK
         clients.append(client)
     raw["clients"] = clients
+    for channel, key in NOTIFY_SECRETS:
+        block = (raw.get("notifications") or {}).get(channel) or {}
+        if block.get(key):
+            block[key] = MASK
     return raw
 
 
 def _unmask(new: dict, old: dict | None) -> dict:
-    """Swap MASK placeholders back to the stored passwords."""
+    """
+    Swap MASK placeholders back to the stored secrets.
+
+    A stored secret is only reused if it would still go to the same place
+    (same NUT server, BMC address, mail server or ntfy server). Otherwise
+    saving could redirect a saved password to a different machine.
+    """
     old = old or {}
     old_nut = old.get("nut") or {}
     old_clients = {c.get("name"): flatten_power_block(c)
@@ -81,13 +96,33 @@ def _unmask(new: dict, old: dict | None) -> dict:
 
     nut = new.get("nut") or {}
     if nut.get("password") == MASK:
+        if _host_of(nut.get("ups")) != _host_of(old_nut.get("ups")):
+            raise ValueError("The NUT server changed. Re-enter the NUT password.")
         nut["password"] = old_nut.get("password")
+
+    for channel, key in NOTIFY_SECRETS:
+        block = (new.get("notifications") or {}).get(channel) or {}
+        if block.get(key) == MASK:
+            old_block = (old.get("notifications") or {}).get(channel) or {}
+            dest = NOTIFY_DESTINATION[channel]
+            if (block.get(dest) or None) != (old_block.get(dest) or None):
+                raise ValueError(f"The {channel} server changed. Re-enter the {channel} {key}.")
+            block[key] = old_block.get(key)
 
     for client in new.get("clients") or []:
         orig = client.pop("_orig_name", None)
         if client.get("password") == MASK:
-            client["password"] = (old_clients.get(orig) or {}).get("password")
+            saved = old_clients.get(orig) or {}
+            if client.get("ipmi_host") != saved.get("ipmi_host"):
+                raise ValueError(f"The BMC address of '{client.get('name')}' changed. "
+                                 "Re-enter its BMC password.")
+            client["password"] = saved.get("password")
     return new
+
+
+def _host_of(ups: str | None) -> str:
+    """'ups@host:port' -> 'host:port' (NUT's default host is localhost)."""
+    return (ups or "").partition("@")[2] or "localhost"
 
 
 def _clean(raw: dict) -> dict:
@@ -96,6 +131,18 @@ def _clean(raw: dict) -> dict:
     for key in ["username", "password"]:
         if not nut.get(key):
             nut.pop(key, None)
+    notes = raw.get("notifications")
+    if isinstance(notes, dict):
+        for channel in list(notes):
+            block = notes[channel]
+            if isinstance(block, dict):
+                for key in list(block):
+                    if block[key] in (None, "", []):
+                        block.pop(key)
+            if not block or block == {"server": "https://ntfy.sh"}:
+                notes.pop(channel)
+        if not notes:
+            raw.pop("notifications")
     for client in raw.get("clients") or []:
         for key in list(client):
             if client[key] in (None, "") and key != "name":
@@ -246,6 +293,33 @@ def api_test_bmc():
     if not ok:
         return _err(message)
     return jsonify({"ok": True, "message": message})
+
+
+@app.post("/api/test/notify")
+def api_test_notify():
+    """Send a test message on each configured channel, using the form's settings."""
+    try:
+        notes = _json_body().get("notifications") or {}
+        saved = (load_raw_config() or {}).get("notifications") or {}
+        for channel, key in NOTIFY_SECRETS:
+            block = notes.get(channel) or {}
+            if block.get(key) == MASK:
+                saved_block = saved.get(channel) or {}
+                dest = NOTIFY_DESTINATION[channel]
+                # Only send a saved secret to the server it was saved for.
+                if (block.get(dest) or None) != (saved_block.get(dest) or None):
+                    raise ValueError(f"The {channel} server changed. Re-enter the {key} to test it.")
+                block[key] = saved_block.get(key)
+        cfg = parse_notifications(_clean({"notifications": notes, "clients": []}).get("notifications"))
+    except ValueError as e:
+        return _err(str(e))
+    if not cfg.enabled:
+        return _err("Fill in email or ntfy settings first")
+    results = send_test(cfg)
+    for name, ok, detail in results:
+        logger.info("Test notification by %s: %s", name, detail)
+    return jsonify({"ok": all(ok for _, ok, _ in results),
+                    "results": [{"channel": n, "ok": ok, "detail": d} for n, ok, d in results]})
 
 
 @app.post("/api/wake")

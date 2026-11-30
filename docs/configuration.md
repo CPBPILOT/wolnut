@@ -58,6 +58,38 @@ Parameters that control the Wake-on-LAN behavior after power is restored.
 
 ---
 
+## `notifications`
+
+Optional. Sends a message when the UPS goes on battery, when a client that was running shuts down, when power is restored, when a power-on is sent (or fails), when clients are back, and if some don't come back within `client_timeout_sec`. Configure `ntfy`, `email`, or both. Messages are sent in the background and retried for about 9 minutes, so they still arrive if the internet link comes back after the UPS does. An invalid `notifications` block is logged and ignored; it never stops wolnut from waking clients.
+
+### `ntfy`
+
+-   `topic`: **(Required)** The topic to publish to. Subscribe to it in the [ntfy](https://ntfy.sh) app. On the public server, pick something hard to guess.
+-   `server`: Defaults to `https://ntfy.sh`. Set it to your own server if you self-host.
+-   `token`: Access token, if the topic requires a login. Alternatively `username` and `password`.
+
+### `email`
+
+-   `host`: **(Required)** SMTP server.
+-   `to`: **(Required)** One address, a comma-separated list, or a YAML list.
+-   `port`: Defaults to `587`, or `465` with `security: ssl`.
+-   `security`: `starttls` (default), `ssl`, or `none` (only for a trusted local relay).
+-   `username`, `password`: SMTP login. For Gmail or Microsoft 365, use an app password.
+-   `from`: Sender address. Defaults to `username`.
+
+```yaml
+notifications:
+  ntfy:
+    topic: my-wolnut-alerts
+  email:
+    host: smtp.gmail.com
+    username: you@gmail.com
+    password: "app-password"
+    to: you@gmail.com
+```
+
+---
+
 ## `clients`
 
 A list of client machines to monitor and wake.
