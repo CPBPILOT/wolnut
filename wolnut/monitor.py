@@ -1,5 +1,4 @@
 import subprocess
-import os
 import logging
 import platform
 from typing import Optional
@@ -13,7 +12,7 @@ def get_ups_status(
     env = None
 
     if username and password:
-        env = {**os.environ, "USERNAME": username, "PASSWORD": password}
+        env = {**subprocess.os.environ, "USERNAME": username, "PASSWORD": password}
 
     try:
         result = subprocess.run(

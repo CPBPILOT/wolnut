@@ -72,9 +72,10 @@ def client(tmp_path, monkeypatch):
         "clients": [{"name": "asus", "type": "ipmi", "host": "10.0.0.7",
                      "ipmi_host": "10.0.0.8", "username": "admin", "password": "saved-pw"}],
     }))
-    monkeypatch.setenv("WOLNUT_CONFIG", str(cfg))
-    from wolnut import web
-    return web.app.test_client()
+    from wolnut import config, web
+    config.set_active_config_path(str(cfg))
+    yield web.app.test_client()
+    config.set_active_config_path(None)
 
 
 def test_endpoint_uses_saved_password_for_same_bmc(client):

@@ -8,7 +8,7 @@ import secrets
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 from wolnut import status
-from wolnut.client import create_client_config
+from wolnut.client import create_client_config, flatten_power_block
 from wolnut.client.probe import probe_bmc
 from wolnut.config import (
     CLIENT_TYPES,
@@ -16,7 +16,7 @@ from wolnut.config import (
     get_config_path,
     load_raw_config,
     save_raw_config,
-    validate_config,
+    validate_config_strict,
 )
 from wolnut.monitor import get_ups_status, is_client_online
 from wolnut.utils import resolve_mac_from_host
@@ -61,10 +61,14 @@ def _masked(raw: dict) -> dict:
     nut = raw.get("nut") or {}
     if nut.get("password"):
         nut["password"] = MASK
+    clients = []
     for client in raw.get("clients") or []:
+        client = flatten_power_block(client)  # `power:` layout -> flat, so nothing nested escapes masking
         client["_orig_name"] = client.get("name")
         if client.get("password"):
             client["password"] = MASK
+        clients.append(client)
+    raw["clients"] = clients
     return raw
 
 
@@ -72,7 +76,8 @@ def _unmask(new: dict, old: dict | None) -> dict:
     """Swap MASK placeholders back to the stored passwords."""
     old = old or {}
     old_nut = old.get("nut") or {}
-    old_clients = {c.get("name"): c for c in old.get("clients") or [] if isinstance(c, dict)}
+    old_clients = {c.get("name"): flatten_power_block(c)
+                   for c in old.get("clients") or [] if isinstance(c, dict)}
 
     nut = new.get("nut") or {}
     if nut.get("password") == MASK:
@@ -145,7 +150,7 @@ def api_put_config():
         new = _json_body()
         old = load_raw_config()
         new = _clean(_unmask(new, old))
-        validate_config(new)
+        validate_config_strict(new)
         path = save_raw_config(new)
     except Exception as e:
         return _err(str(e))
@@ -157,7 +162,7 @@ def api_put_config():
 def api_validate():
     try:
         new = _clean(_unmask(_json_body(), load_raw_config()))
-        validate_config(new)
+        validate_config_strict(new)
     except Exception as e:
         return _err(str(e))
     return jsonify({"ok": True})
@@ -228,7 +233,7 @@ def api_test_bmc():
     if password == MASK:
         # Use the saved password, but only toward the BMC it was saved for,
         # so it can't be sent to some other address.
-        saved = next((c for c in (load_raw_config() or {}).get("clients", [])
+        saved = next((flatten_power_block(c) for c in (load_raw_config() or {}).get("clients", [])
                       if c.get("name") == body.get("_orig_name")), None) or {}
         if saved.get("ipmi_host") != bmc:
             return _err("The BMC address changed. Re-enter the password to test it.")

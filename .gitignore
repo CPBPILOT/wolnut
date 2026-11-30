@@ -4,12 +4,19 @@ __pycache__/
 .venv/
 *.log
 state.json
-config.yaml
+*config.yaml
 .vscode/
 .vscode/launch.json
 wolnut_state.json
+**/.pytest_cache
+**/pytest.xml
 
 # Magic packet test
 mp-test.py
 config.yaml.bak
 config.yaml.tmp
+
+# Ignore detail coverage report
+coverage/
+.coverage
+

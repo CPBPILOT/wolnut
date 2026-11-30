@@ -230,6 +230,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const WAKE_KEYS = ["restore_delay_sec", "min_battery_percent", "reattempt_delay", "client_timeout_sec"];
 let dirty = false;
+let baseCfg = {};  // settings loaded from the file; ones without a form field are kept on save
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -387,12 +388,14 @@ function intOrUndef(id) {
 function collectConfig() {
   const wake_on = {};
   WAKE_KEYS.forEach(k => { const v = intOrUndef(k); if (v !== undefined) wake_on[k] = v; });
+  const base = JSON.parse(JSON.stringify(baseCfg));
   const cfg = {
+    ...base,  // keeps e.g. status_file, nut.port, nut.timeout
     log_level: $("#log_level").value,
-    nut: { ups: $("#nut-ups").value.trim(), username: $("#nut-user").value.trim(), password: $("#nut-pass").value },
+    nut: { ...(base.nut || {}), ups: $("#nut-ups").value.trim(), username: $("#nut-user").value.trim(), password: $("#nut-pass").value },
     poll_interval: intOrUndef("poll_interval"),
     reset_state_on_resume: !$("#resume_wake").checked,
-    wake_on,
+    wake_on: { ...(base.wake_on || {}), ...wake_on },
     clients: $$("#clients .client").map(card => {
       const type = $(".f-type", card).value;
       const c = { name: $(".f-name", card).value.trim(), type, host: $(".f-host", card).value.trim() };
@@ -421,6 +424,7 @@ async function loadConfig() {
   $("#log_level").innerHTML = meta.log_levels.map(l => `<option>${l}</option>`).join("");
   $("#auth-warning").classList.toggle("hidden", meta.auth_enabled);
   const cfg = meta.config || { nut: {}, wake_on: {}, clients: [] };
+  baseCfg = Object.fromEntries(Object.entries(cfg).filter(([k]) => k !== "clients"));
   $("#nut-ups").value = cfg.nut?.ups ?? "";
   $("#nut-user").value = cfg.nut?.username ?? "";
   $("#nut-pass").value = cfg.nut?.password ?? "";

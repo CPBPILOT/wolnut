@@ -6,11 +6,12 @@ nut:
   username: "upsmon"          # Optional: omit if NUT server doesn't require auth
   password: "password"
 
-reset_state_on_resume: false  # false: if WOLNUT restarts during an outage (e.g. its host lost power too),
+reset_state_on_resume: false  # false: if wolnut restarts during an outage (e.g. its host lost power too),
                               # it still wakes the clients that were online before power was lost.
-                              # true: forget them (upstream's original behaviour).
+                              # true: forget them (the original behaviour).
 
 poll_interval: 15             # Poll interval in seconds — should be shorter than the NUT shutdown delay on any client
+status_file: "/config/wolnut_state.json"  # Path to status file, recommended you change this to be outside container if using Docker
 
 wake_on:
   restore_delay_sec: 30       # Delay (in seconds) after power is restored before sending WOL
@@ -20,12 +21,12 @@ wake_on:
 
 clients:
   - name: "Server A"                # Human-readable name
-    type: wol                     # Choose a client type, wol, idrac, ilo, ipmi
+    type: wol                     # Power-on method: wol, idrac, ilo, ipmi
     host: 192.168.0.100             # IP address preferred for reliability
     mac: aa:bb:cc:dd:ee:ff
 
   - name: "Server B"                # Human-readable name
-    type: wol                     # Choose a client type, wol, idrac, ilo, ipmi
+    type: wol                     # Power-on method: wol, idrac, ilo, ipmi
     host: 192.168.0.101             # IP address preferred for reliability
     mac: auto                     # MAC will be resolved using ARP at runtime
 
@@ -43,7 +44,7 @@ clients:
     verify_ssl: true
   
   - name: Supermicro Server
-    type: ipmi
+    type: ipmi                    # generic IPMI over LAN (ipmitool); `sm_ipmi` is accepted too
     host: 192.168.0.104
     ipmi_host: 192.168.0.204
     username: admin
@@ -56,3 +57,13 @@ clients:
     username: admin
     password: admin
     verify_ssl: false
+
+  # The power-on settings can also be grouped under `power:` (same keys):
+  - name: Proxmox
+    host: 192.168.0.106
+    power:
+      type: idrac
+      ipmi_host: 192.168.0.206
+      username: root
+      password: calvin
+      verify_ssl: false

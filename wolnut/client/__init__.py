@@ -10,7 +10,7 @@ from typing import Union
 
 try:  # Python 3.12+
     from typing import override
-except ImportError:  # Python 3.11 (Docker image) - decorator is only a type-checker hint
+except ImportError:  # Python 3.11 - the decorator is only a type-checker hint
     def override(func):  # type: ignore[no-redef]
         return func
 
@@ -21,6 +21,15 @@ from wolnut.client.wol import send_wol_packet
 from wolnut.utils import resolve_mac_from_host, validate_mac_format
 
 logger = logging.getLogger("wolnut")
+
+
+def _require(raw: dict, *keys: str) -> None:
+    """Raise if any of `keys` is missing or empty in a raw client config."""
+    for key in keys:
+        if key not in raw or raw[key] in (None, ""):
+            raise ValueError(
+                f"Client '{raw.get('name', '?')}' is missing required field: '{key}'"
+            )
 
 
 # Base client config for common fields
@@ -37,6 +46,7 @@ class BaseClientConfig(ABC):
     @classmethod
     def validate_raw(cls, raw: dict, i: int | None = None) -> None:
         """Validate a raw client configuration"""
+        raw = flatten_power_block(raw)
         cls.__validate_shared_fields(raw, i)
         # determine what kind of client this is
         match raw.get("type"):
@@ -46,7 +56,7 @@ class BaseClientConfig(ABC):
                 IdracClientConfig._validate_subclass_fields(raw)
             case "ilo":
                 IloClientConfig._validate_subclass_fields(raw)
-            case "ipmi" | "sm_ipmi":
+            case "ipmi" | "sm_ipmi":  # sm_ipmi: name used by earlier versions
                 IpmiClientConfig._validate_subclass_fields(raw)
             case unsupported_type:
                 raise ValueError(
@@ -56,13 +66,9 @@ class BaseClientConfig(ABC):
     @classmethod
     def __validate_shared_fields(cls, raw: dict, i: int | None = None) -> None:
         """Validate shared fields across all client types"""
-        if i is not None:
-            prefix = f"Client #{i} is missing required field: "
-        else:
-            prefix = "Client is missing required field: "
-
         if "name" not in raw or not raw["name"]:
-            raise ValueError(f"{prefix} name")
+            label = f"Client #{i}" if i is not None else "Client"
+            raise ValueError(f"{label} is missing required field: 'name'")
 
     @classmethod
     @abstractmethod
@@ -96,18 +102,15 @@ class WolClientConfig(BaseClientConfig):
     @override
     @classmethod
     def _validate_subclass_fields(cls, raw: dict) -> None:
-        # Validate WOL specific fields
-        if "host" not in raw or not raw["host"]:
+        _require(raw, 'host', 'mac')
+        mac = raw["mac"]
+        if not isinstance(mac, str):
             raise ValueError(
-                f"WOL client '{raw['name']}' is missing required field: host"
+                f"Client '{raw['name']}' has invalid mac format (should be string or 'auto')"
             )
-        if "mac" not in raw or not raw["mac"]:
+        if mac != "auto" and not validate_mac_format(mac):
             raise ValueError(
-                f"WOL client '{raw['name']}' is missing required field: mac"
-            )
-        if raw["mac"] != "auto" and not validate_mac_format(raw["mac"]):
-            raise ValueError(
-                f"WOL client '{raw['name']}' has an invalid MAC address: {raw['mac']}"
+                f"Client '{raw['name']}' has invalid MAC address format: {mac}"
             )
 
     @override
@@ -168,23 +171,7 @@ class IdracClientConfig(BaseClientConfig):
     @override
     @classmethod
     def _validate_subclass_fields(cls, raw: dict) -> None:
-        # Validate iDRAC specific fields
-        if "host" not in raw or not raw["host"]:
-            raise ValueError(
-                f"iDRAC client '{raw['name']}' is missing required field: host"
-            )
-        if "ipmi_host" not in raw or not raw["ipmi_host"]:
-            raise ValueError(
-                f"iDRAC client '{raw['name']}' is missing required field: ipmi_host"
-            )
-        if "username" not in raw or not raw["username"]:
-            raise ValueError(
-                f"iDRAC client '{raw['name']}' is missing required field: username"
-            )
-        if "password" not in raw or not raw["password"]:
-            raise ValueError(
-                f"iDRAC client '{raw['name']}' is missing required field: password"
-            )
+        _require(raw, 'host', 'ipmi_host', 'username', 'password')
 
     @override
     def send_power_on_signal(self) -> bool:
@@ -209,23 +196,7 @@ class IloClientConfig(BaseClientConfig):
     @override
     @classmethod
     def _validate_subclass_fields(cls, raw: dict) -> None:
-        # Validate iLO specific fields
-        if "host" not in raw or not raw["host"]:
-            raise ValueError(
-                f"iLO client '{raw['name']}' is missing required field: host"
-            )
-        if "ipmi_host" not in raw or not raw["ipmi_host"]:
-            raise ValueError(
-                f"iLO client '{raw['name']}' is missing required field: ipmi_host"
-            )
-        if "username" not in raw or not raw["username"]:
-            raise ValueError(
-                f"iLO client '{raw['name']}' is missing required field: username"
-            )
-        if "password" not in raw or not raw["password"]:
-            raise ValueError(
-                f"iLO client '{raw['name']}' is missing required field: password"
-            )
+        _require(raw, 'host', 'ipmi_host', 'username', 'password')
 
     @override
     def send_power_on_signal(self) -> bool:
@@ -257,23 +228,7 @@ class IpmiClientConfig(BaseClientConfig):
     @override
     @classmethod
     def _validate_subclass_fields(cls, raw: dict) -> None:
-        # Validate IPMI Host specific fields
-        if "host" not in raw or not raw["host"]:
-            raise ValueError(
-                f"IPMI Host client '{raw['name']}' is missing required field: host"
-            )
-        if "ipmi_host" not in raw or not raw["ipmi_host"]:
-            raise ValueError(
-                f"IPMI Host client '{raw['name']}' is missing required field: ipmi_host"
-            )
-        if "username" not in raw or not raw["username"]:
-            raise ValueError(
-                f"IPMI Host client '{raw['name']}' is missing required field: username"
-            )
-        if "password" not in raw or not raw["password"]:
-            raise ValueError(
-                f"IPMI Host client '{raw['name']}' is missing required field: password"
-            )
+        _require(raw, 'host', 'ipmi_host', 'username', 'password')
 
     @override
     def send_power_on_signal(self) -> bool:
@@ -296,8 +251,40 @@ ClientConfig = Union[
 ]
 
 
+def flatten_power_block(raw: dict) -> dict:
+    """
+    Support the nested layout, where the power-on settings live under `power:`:
+
+        - name: Dell Server
+          host: 192.168.1.102
+          power:
+            type: idrac
+            ipmi_host: 192.168.1.202
+            username: root
+            password: secret
+
+    It is equivalent to putting those keys on the client itself (the flat
+    layout), which keeps working.
+    """
+    if "power" not in raw:
+        return raw
+    power = raw["power"]
+    if not isinstance(power, dict):
+        raise ValueError(f"Client '{raw.get('name', '?')}': 'power' must be a mapping")
+    duplicated = set(power) & (set(raw) - {"power"})
+    if duplicated:
+        raise ValueError(
+            f"Client '{raw.get('name', '?')}' sets {', '.join(sorted(duplicated))} "
+            "both under 'power' and at the top level"
+        )
+    flat = {k: v for k, v in raw.items() if k != "power"}
+    flat.update(power)
+    return flat
+
+
 def create_client_config(raw: dict) -> ClientConfig:
     """Create a client configuration based on the raw data provided."""
+    raw = flatten_power_block(raw)
     # determine the type of client from the raw data
     client_type = raw.get("type")
     # Copy the raw data to avoid modifying the original
@@ -312,7 +299,7 @@ def create_client_config(raw: dict) -> ClientConfig:
             return IdracClientConfig(**raw_copy)
         case "ilo":
             return IloClientConfig(**raw_copy)
-        case "ipmi" | "sm_ipmi":  # sm_ipmi kept for older configs
+        case "ipmi" | "sm_ipmi":
             return IpmiClientConfig(**raw_copy)
         case _:
             raise ValueError(f"Unknown client type: {client_type}")
