@@ -46,7 +46,8 @@ def is_client_online(host: str) -> bool:
     try:
         count_flag = "-n" if platform.system().lower() == "windows" else "-c"
         result = subprocess.run(
-            ["ping", count_flag, "1", host],
+            # -W 2: don't stall the poll loop ~10s on every offline host
+            ["ping", count_flag, "1", host] + ([] if count_flag == "-n" else ["-W", "2"]),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,

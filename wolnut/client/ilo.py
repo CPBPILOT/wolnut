@@ -47,7 +47,7 @@ def power_on_ilo_client(
                 url,
                 json=payload,
                 auth=HTTPBasicAuth(username, password),
-                verify=False,
+                verify=verify_ssl,
                 timeout=10,
             )
             if response.status_code in [200, 202, 204]:

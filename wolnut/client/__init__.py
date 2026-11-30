@@ -6,7 +6,13 @@ such as WOL, iDRAC, iLO, and IPMI Host.
 import logging
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Union, override
+from typing import Union
+
+try:  # Python 3.12+
+    from typing import override
+except ImportError:  # Python 3.11 (Docker image) - decorator is only a type-checker hint
+    def override(func):  # type: ignore[no-redef]
+        return func
 
 from wolnut.client.idrac import power_on_idrac_client
 from wolnut.client.ilo import power_on_ilo_client
@@ -40,7 +46,7 @@ class BaseClientConfig(ABC):
                 IdracClientConfig._validate_subclass_fields(raw)
             case "ilo":
                 IloClientConfig._validate_subclass_fields(raw)
-            case "ipmi":
+            case "ipmi" | "sm_ipmi":
                 IpmiClientConfig._validate_subclass_fields(raw)
             case unsupported_type:
                 raise ValueError(
@@ -99,7 +105,10 @@ class WolClientConfig(BaseClientConfig):
             raise ValueError(
                 f"WOL client '{raw['name']}' is missing required field: mac"
             )
-        validate_mac_format(raw["mac"])
+        if raw["mac"] != "auto" and not validate_mac_format(raw["mac"]):
+            raise ValueError(
+                f"WOL client '{raw['name']}' has an invalid MAC address: {raw['mac']}"
+            )
 
     @override
     def description(self) -> str:
@@ -141,7 +150,7 @@ class WolClientConfig(BaseClientConfig):
         Returns:
             bool: True if the packet was sent successfully, False otherwise.
         """
-        return send_wol_packet(self.mac, self.host)
+        return send_wol_packet(self.mac)
 
 
 @dataclass
@@ -303,7 +312,7 @@ def create_client_config(raw: dict) -> ClientConfig:
             return IdracClientConfig(**raw_copy)
         case "ilo":
             return IloClientConfig(**raw_copy)
-        case "ipmi":
+        case "ipmi" | "sm_ipmi":  # sm_ipmi kept for older configs
             return IpmiClientConfig(**raw_copy)
         case _:
             raise ValueError(f"Unknown client type: {client_type}")

@@ -125,3 +125,6 @@ class ClientStateTracker:
             state["wol_sent"] = False
             state["skip"] = False
         self._save_state()
+
+    def snapshot(self) -> Dict[str, Dict[str, Any]]:
+        return {name: dict(state) for name, state in self._client_states.items()}

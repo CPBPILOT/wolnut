@@ -11,3 +11,5 @@ wolnut_state.json
 
 # Magic packet test
 mp-test.py
+config.yaml.bak
+config.yaml.tmp

@@ -48,5 +48,8 @@ COPY --from=builder /app /app
 # Set correct PYTHONPATH
 ENV PYTHONPATH=/app
 
-# Run the script
-CMD ["python", "-u", "wolnut/main.py"]
+# Web UI port (override with WOLNUT_WEB_PORT)
+EXPOSE 8080
+
+# Run the service
+CMD ["python", "-u", "-m", "wolnut.main"]

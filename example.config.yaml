@@ -6,6 +6,10 @@ nut:
   username: "upsmon"          # Optional: omit if NUT server doesn't require auth
   password: "password"
 
+reset_state_on_resume: false  # false: if WOLNUT restarts during an outage (e.g. its host lost power too),
+                              # it still wakes the clients that were online before power was lost.
+                              # true: forget them (upstream's original behaviour).
+
 poll_interval: 15             # Poll interval in seconds — should be shorter than the NUT shutdown delay on any client
 
 wake_on:
@@ -16,12 +20,12 @@ wake_on:
 
 clients:
   - name: "Server A"                # Human-readable name
-    type: wol                     # Choose a client type, wol, idrac, ilo, sm_ipmi(supermicro)
+    type: wol                     # Choose a client type, wol, idrac, ilo, ipmi
     host: 192.168.0.100             # IP address preferred for reliability
     mac: aa:bb:cc:dd:ee:ff
 
   - name: "Server B"                # Human-readable name
-    type: wol                     # Choose a client type, wol, idrac, ilo, sm_ipmi(supermicro)
+    type: wol                     # Choose a client type, wol, idrac, ilo, ipmi
     host: 192.168.0.101             # IP address preferred for reliability
     mac: auto                     # MAC will be resolved using ARP at runtime
 
@@ -39,7 +43,7 @@ clients:
     verify_ssl: true
   
   - name: Supermicro Server
-    type: sm_ipmi
+    type: ipmi
     host: 192.168.0.104
     ipmi_host: 192.168.0.204
     username: admin

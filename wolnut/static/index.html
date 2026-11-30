@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WOLNUT</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1d2330; --muted: #667085; --border: #e2e5ea;
+    --accent: #2f6feb; --accent-text: #fff; --ok: #1a7f37; --warn: #b26a00; --bad: #c4321c;
+    --ok-bg: #e6f4ea; --warn-bg: #fff4e0; --bad-bg: #fdecea; --info-bg: #e8f0fe; --input: #fff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418; --panel: #1a1e24; --text: #e6e8eb; --muted: #98a2b3; --border: #2c323b;
+      --accent: #4c8dff; --ok: #4ac26b; --warn: #e3a33b; --bad: #ff6b57;
+      --ok-bg: #16301f; --warn-bg: #352812; --bad-bg: #3a1a16; --info-bg: #182640; --input: #12161b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
+  .bar { max-width: 1000px; margin: 0 auto; padding: 10px 16px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .brand { font-weight: 700; font-size: 18px; letter-spacing: .5px; }
+  .brand small { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 6px; }
+  nav { display: flex; gap: 4px; margin-left: auto; }
+  nav button { background: none; border: 0; color: var(--muted); padding: 8px 12px; border-radius: 6px; cursor: pointer; font: inherit; }
+  nav button.active { background: var(--info-bg); color: var(--accent); font-weight: 600; }
+  main { max-width: 1000px; margin: 0 auto; padding: 16px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .panel h2 { margin: 0 0 4px; font-size: 16px; }
+  .panel p.hint { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  .banner { padding: 12px 14px; border-radius: 8px; margin-bottom: 16px; font-weight: 500; }
+  .banner.normal { background: var(--ok-bg); color: var(--ok); }
+  .banner.on_battery, .banner.restoring { background: var(--warn-bg); color: var(--warn); }
+  .banner.unconfigured, .banner.error { background: var(--bad-bg); color: var(--bad); }
+  .banner.starting { background: var(--info-bg); color: var(--accent); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .stat { border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+  .stat .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
+  .stat .value { font-size: 22px; font-weight: 600; margin-top: 2px; }
+  .meter { height: 6px; border-radius: 3px; background: var(--border); margin-top: 8px; overflow: hidden; }
+  .meter > div { height: 100%; background: var(--ok); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--muted); }
+  .dot.on { background: var(--ok); } .dot.off { background: var(--bad); }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 10px; background: var(--info-bg); color: var(--accent); }
+  .mono { font-family: var(--mono); font-size: 13px; }
+  .muted { color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+  label .opt { font-weight: 400; color: var(--muted); }
+  .help { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  input, select { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px;
+                  background: var(--input); color: var(--text); font: inherit; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .inline { display: flex; gap: 6px; } .inline input { flex: 1; min-width: 0; }
+  .check { display: flex; align-items: center; gap: 8px; font-weight: 400; margin-top: 26px; }
+  .check input { width: auto; }
+  button.btn { padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel);
+               color: var(--text); font: inherit; cursor: pointer; white-space: nowrap; }
+  button.btn:hover { border-color: var(--accent); }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
+  button.btn.danger { color: var(--bad); }
+  button.btn.small { padding: 4px 10px; font-size: 13px; }
+  button.btn:disabled { opacity: .55; cursor: default; }
+  .client { border: 1px solid var(--border); border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+  .client-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .client-head strong { flex: 1; }
+  .result { font-size: 13px; margin-top: 6px; min-height: 1em; }
+  .result.ok { color: var(--ok); } .result.bad { color: var(--bad); }
+  .savebar { position: sticky; bottom: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+             padding: 12px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .savebar .msg { flex: 1; font-size: 14px; }
+  .logs { background: var(--input); border: 1px solid var(--border); border-radius: 8px; padding: 10px; height: 60vh;
+          overflow: auto; font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
+  .log-WARNING { color: var(--warn); } .log-ERROR, .log-CRITICAL { color: var(--bad); } .log-DEBUG { color: var(--muted); }
+  .hidden { display: none !important; }
+  @media (max-width: 640px) {
+    .bar { gap: 6px; } nav { margin-left: 0; width: 100%; }
+    nav button { flex: 1; }
+    .hide-sm { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">WOLNUT <small>UPS-aware power-on</small></div>
+    <nav>
+      <button data-tab="dashboard" class="active">Dashboard</button>
+      <button data-tab="setup">Setup</button>
+      <button data-tab="logs">Log</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- DASHBOARD -->
+  <section id="tab-dashboard">
+    <div id="banner" class="banner starting">Connecting…</div>
+    <div class="panel">
+      <h2>UPS</h2>
+      <p class="hint" id="ups-name">—</p>
+      <div class="stats">
+        <div class="stat"><div class="label">Power</div><div class="value" id="ups-power">—</div></div>
+        <div class="stat"><div class="label">Battery</div><div class="value" id="ups-battery">—</div>
+          <div class="meter"><div id="ups-meter" style="width:0"></div></div></div>
+        <div class="stat"><div class="label">Last check</div><div class="value" id="ups-poll">—</div></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Clients</h2>
+      <p class="hint">Machines WOLNUT will power back on after an outage, if they were running when power was lost.</p>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>Name</th><th>Status</th><th class="hide-sm">Type</th><th class="hide-sm">Host</th><th>Last power-on</th><th></th></tr></thead>
+          <tbody id="client-rows"><tr><td colspan="6" class="muted">No clients yet.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- SETUP -->
+  <section id="tab-setup" class="hidden">
+    <div class="banner error hidden" id="auth-warning">
+      The web UI has no password and this page holds BMC credentials. Set <span class="mono">WOLNUT_WEB_PASSWORD</span> on the container to require one.
+    </div>
+
+    <div class="panel">
+      <h2>NUT server</h2>
+      <p class="hint">The UPS WOLNUT watches. The format is <span class="mono">upsname@host</span>, as used by <span class="mono">upsc</span>.</p>
+      <div class="grid">
+        <div>
+          <label for="nut-ups">UPS</label>
+          <div class="inline"><input id="nut-ups" placeholder="ups@localhost"><button class="btn" id="test-nut">Test</button></div>
+          <div class="result" id="nut-result"></div>
+        </div>
+        <div><label for="nut-user">Username <span class="opt">(optional)</span></label><input id="nut-user" autocomplete="off"></div>
+        <div><label for="nut-pass">Password <span class="opt">(optional)</span></label><input id="nut-pass" type="password" autocomplete="new-password"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Wake behaviour</h2>
+      <p class="hint">When to start powering machines back on once the UPS is back on mains power.</p>
+      <div class="grid">
+        <div><label for="restore_delay_sec">Wait after power returns (s)</label><input id="restore_delay_sec" type="number" min="0"><div class="help">Lets mains power settle first.</div></div>
+        <div><label for="min_battery_percent">Minimum battery (%)</label><input id="min_battery_percent" type="number" min="0" max="100"><div class="help">Wait until the UPS has recharged this far.</div></div>
+        <div><label for="reattempt_delay">Retry every (s)</label><input id="reattempt_delay" type="number" min="0"><div class="help">Between power-on attempts per client.</div></div>
+        <div><label for="client_timeout_sec">Give up after (s)</label><input id="client_timeout_sec" type="number" min="0"><div class="help">Then log the clients that didn't come back.</div></div>
+        <div><label for="poll_interval">Poll interval (s)</label><input id="poll_interval" type="number" min="1"><div class="help">Keep it shorter than your NUT shutdown delay.</div></div>
+        <div><label for="log_level">Log level</label><select id="log_level"></select></div>
+        <div style="grid-column: 1 / -1">
+          <label class="check" style="margin-top:4px"><input type="checkbox" id="resume_wake"> Still wake clients if WOLNUT itself restarts during an outage</label>
+          <div class="help">Keep this on if the machine running WOLNUT can lose power too. It remembers which clients were running before the outage and wakes them once power is back.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Clients</h2>
+      <p class="hint">Each client is pinged at <b>Host</b> to see if it is up. It is powered on by Wake-on-LAN, or through its BMC (iDRAC, iLO or generic IPMI) at <b>BMC address</b>.</p>
+      <div id="clients"></div>
+      <button class="btn" id="add-client">+ Add client</button>
+    </div>
+
+    <div class="savebar">
+      <div class="msg muted" id="save-msg">Changes take effect as soon as you save. No restart needed.</div>
+      <button class="btn" id="reload-config">Discard changes</button>
+      <button class="btn primary" id="save-config">Save</button>
+    </div>
+  </section>
+
+  <!-- LOGS -->
+  <section id="tab-logs" class="hidden">
+    <div class="panel">
+      <h2>Log</h2>
+      <p class="hint">Recent activity, newest at the bottom. The full log is in <span class="mono">docker logs</span>.</p>
+      <div class="logs" id="logs"></div>
+    </div>
+  </section>
+</main>
+
+<template id="client-tpl">
+  <div class="client">
+    <div class="client-head">
+      <strong class="c-title">New client</strong>
+      <button class="btn small danger c-remove">Remove</button>
+    </div>
+    <div class="grid">
+      <div><label>Name</label><input class="f-name" placeholder="Proxmox host"></div>
+      <div><label>Power-on method</label>
+        <select class="f-type">
+          <option value="wol">Wake-on-LAN</option>
+          <option value="idrac">Dell iDRAC (Redfish)</option>
+          <option value="ilo">HPE iLO (Redfish)</option>
+          <option value="ipmi">IPMI (Supermicro, etc.)</option>
+        </select>
+      </div>
+      <div><label>Host <span class="opt">(OS address, pinged)</span></label>
+        <div class="inline"><input class="f-host" placeholder="192.168.1.10"><button class="btn c-ping">Ping</button></div>
+        <div class="result c-ping-result"></div>
+      </div>
+      <div class="only-wol"><label>MAC address</label>
+        <div class="inline"><input class="f-mac mono" placeholder="aa:bb:cc:dd:ee:ff or auto"><button class="btn c-mac">Find</button></div>
+        <div class="help">"auto" looks it up with ARP at startup. Find fills it in now (the host must be online).</div>
+        <div class="result c-mac-result"></div>
+      </div>
+      <div class="only-bmc"><label>BMC address</label><input class="f-ipmi_host" placeholder="192.168.1.9"></div>
+      <div class="only-bmc"><label>BMC username</label><input class="f-username" autocomplete="off"></div>
+      <div class="only-bmc"><label>BMC password</label><input class="f-password" type="password" autocomplete="new-password"></div>
+      <div class="only-redfish"><label class="check"><input type="checkbox" class="f-verify_ssl"> Verify TLS certificate</label></div>
+    </div>
+  </div>
+</template>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const WAKE_KEYS = ["restore_delay_sec", "min_battery_percent", "reattempt_delay", "client_timeout_sec"];
+let dirty = false;
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  });
+  let data = null;
+  try { data = await res.json(); } catch { /* non-JSON */ }
+  if (!res.ok) throw new Error((data && data.error) || `${res.status} ${res.statusText}`);
+  return data;
+}
+
+function showResult(el, ok, text) { el.className = el.className.replace(/\b(ok|bad)\b/g, "").trim() + (ok ? " ok" : " bad"); el.textContent = text; }
+
+function ago(ts) {
+  if (!ts) return "—";
+  const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.round(s / 60)}m ago`;
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+  return new Date(ts * 1000).toLocaleString();
+}
+
+// ---------- tabs ----------
+function showTab(name) {
+  $$("nav button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  $$("main > section").forEach(s => s.classList.toggle("hidden", s.id !== `tab-${name}`));
+  try { localStorage.setItem("wolnut-tab", name); } catch {}
+}
+$$("nav button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+// ---------- dashboard ----------
+const POWER_LABEL = { OL: "On mains", OB: "On battery", LB: "Low battery", CHRG: "Charging", DISCHRG: "Discharging" };
+
+async function refreshStatus() {
+  let s;
+  try { s = await api("/api/status"); }
+  catch (e) { const b = $("#banner"); b.className = "banner error"; b.textContent = `Can't reach WOLNUT: ${e.message}`; return; }
+
+  const banner = $("#banner");
+  banner.className = `banner ${s.phase}`;
+  banner.textContent = s.phase_detail || s.phase;
+
+  $("#ups-name").textContent = s.ups_name ? `Watching ${s.ups_name}` : "Not configured";
+  if (s.ups_status) {
+    const words = s.ups_status.split(/\s+/).map(w => POWER_LABEL[w] || w);
+    $("#ups-power").textContent = words[0];
+    $("#ups-power").title = s.ups_status;
+  } else {
+    $("#ups-power").textContent = s.configured ? "No data" : "—";
+  }
+  const bp = s.battery_percent;
+  $("#ups-battery").textContent = bp == null ? "—" : `${bp}%`;
+  const meter = $("#ups-meter");
+  meter.style.width = `${bp ?? 0}%`;
+  meter.style.background = bp == null ? "var(--muted)" : bp < 30 ? "var(--bad)" : bp < 60 ? "var(--warn)" : "var(--ok)";
+  $("#ups-poll").textContent = ago(s.last_poll);
+
+  const names = Object.keys(s.clients);
+  const rows = $("#client-rows");
+  if (!names.length) {
+    rows.innerHTML = `<tr><td colspan="6" class="muted">${s.configured ? "No clients configured." : "Go to Setup to add your UPS and clients."}</td></tr>`;
+    return;
+  }
+  rows.innerHTML = names.map(n => {
+    const c = s.clients[n];
+    const st = c.is_online ? `<span class="dot on"></span>Online` : `<span class="dot off"></span>Offline`;
+    return `<tr>
+      <td><strong>${esc(n)}</strong></td>
+      <td>${st}</td>
+      <td class="hide-sm"><span class="tag">${esc(c.type)}</span></td>
+      <td class="hide-sm mono">${esc(c.host)}</td>
+      <td class="muted">${c.wol_sent_at ? ago(c.wol_sent_at) : "—"}</td>
+      <td style="text-align:right"><button class="btn small" data-wake="${esc(n)}">Power on</button></td>
+    </tr>`;
+  }).join("");
+}
+
+$("#client-rows").addEventListener("click", async e => {
+  const btn = e.target.closest("button[data-wake]");
+  if (!btn) return;
+  const name = btn.dataset.wake;
+  if (!confirm(`Send a power-on signal to "${name}" now?`)) return;
+  btn.disabled = true; btn.textContent = "Sending…";
+  try { await api("/api/wake", { method: "POST", body: { name } }); btn.textContent = "Sent"; }
+  catch (err) { alert(err.message); btn.textContent = "Power on"; }
+  setTimeout(() => { btn.disabled = false; btn.textContent = "Power on"; }, 4000);
+});
+
+// ---------- setup ----------
+function updateClientVisibility(card) {
+  const type = $(".f-type", card).value;
+  $$(".only-wol", card).forEach(el => el.classList.toggle("hidden", type !== "wol"));
+  $$(".only-bmc", card).forEach(el => el.classList.toggle("hidden", type === "wol"));
+  $$(".only-redfish", card).forEach(el => el.classList.toggle("hidden", !(type === "idrac" || type === "ilo")));
+}
+
+function addClientCard(c = {}) {
+  const card = $("#client-tpl").content.firstElementChild.cloneNode(true);
+  card.dataset.origName = c._orig_name ?? "";
+  const type = c.type === "sm_ipmi" ? "ipmi" : (c.type || "wol");
+  $(".f-name", card).value = c.name ?? "";
+  $(".f-type", card).value = type;
+  $(".f-host", card).value = c.host ?? "";
+  $(".f-mac", card).value = c.mac ?? "";
+  $(".f-ipmi_host", card).value = c.ipmi_host ?? "";
+  $(".f-username", card).value = c.username ?? "";
+  $(".f-password", card).value = c.password ?? "";
+  $(".f-verify_ssl", card).checked = !!c.verify_ssl;
+  $(".c-title", card).textContent = c.name || "New client";
+
+  $(".f-name", card).addEventListener("input", e => $(".c-title", card).textContent = e.target.value || "New client");
+  $(".f-type", card).addEventListener("change", () => updateClientVisibility(card));
+  $(".c-remove", card).addEventListener("click", () => {
+    if (confirm(`Remove "${$(".f-name", card).value || "this client"}"?`)) { card.remove(); markDirty(); }
+  });
+  $(".c-ping", card).addEventListener("click", async () => {
+    const out = $(".c-ping-result", card); out.textContent = "Pinging…"; out.className = "result c-ping-result";
+    try { const r = await api("/api/test/ping", { method: "POST", body: { host: $(".f-host", card).value } });
+          showResult(out, r.online, r.online ? "Responds to ping" : "No reply"); }
+    catch (e) { showResult(out, false, e.message); }
+  });
+  $(".c-mac", card).addEventListener("click", async () => {
+    const out = $(".c-mac-result", card); out.textContent = "Looking up…"; out.className = "result c-mac-result";
+    try { const r = await api("/api/test/mac", { method: "POST", body: { host: $(".f-host", card).value } });
+          $(".f-mac", card).value = r.mac; markDirty(); showResult(out, true, `Found ${r.mac}`); }
+    catch (e) { showResult(out, false, e.message); }
+  });
+  updateClientVisibility(card);
+  $("#clients").appendChild(card);
+  return card;
+}
+
+function intOrUndef(id) {
+  const v = $(`#${id}`).value.trim();
+  return v === "" ? undefined : Number(v);
+}
+
+function collectConfig() {
+  const wake_on = {};
+  WAKE_KEYS.forEach(k => { const v = intOrUndef(k); if (v !== undefined) wake_on[k] = v; });
+  const cfg = {
+    log_level: $("#log_level").value,
+    nut: { ups: $("#nut-ups").value.trim(), username: $("#nut-user").value.trim(), password: $("#nut-pass").value },
+    poll_interval: intOrUndef("poll_interval"),
+    reset_state_on_resume: !$("#resume_wake").checked,
+    wake_on,
+    clients: $$("#clients .client").map(card => {
+      const type = $(".f-type", card).value;
+      const c = { name: $(".f-name", card).value.trim(), type, host: $(".f-host", card).value.trim() };
+      if (card.dataset.origName) c._orig_name = card.dataset.origName;
+      if (type === "wol") c.mac = $(".f-mac", card).value.trim();
+      else {
+        c.ipmi_host = $(".f-ipmi_host", card).value.trim();
+        c.username = $(".f-username", card).value.trim();
+        c.password = $(".f-password", card).value;
+        if (type !== "ipmi") c.verify_ssl = $(".f-verify_ssl", card).checked;
+      }
+      return c;
+    }),
+  };
+  if (cfg.poll_interval === undefined) delete cfg.poll_interval;
+  return cfg;
+}
+
+function markDirty() {
+  dirty = true;
+  const m = $("#save-msg"); m.className = "msg"; m.textContent = "You have unsaved changes.";
+}
+
+async function loadConfig() {
+  const meta = await api("/api/config");
+  $("#log_level").innerHTML = meta.log_levels.map(l => `<option>${l}</option>`).join("");
+  $("#auth-warning").classList.toggle("hidden", meta.auth_enabled);
+  const cfg = meta.config || { nut: {}, wake_on: {}, clients: [] };
+  $("#nut-ups").value = cfg.nut?.ups ?? "";
+  $("#nut-user").value = cfg.nut?.username ?? "";
+  $("#nut-pass").value = cfg.nut?.password ?? "";
+  const defaults = { restore_delay_sec: 30, min_battery_percent: 20, reattempt_delay: 30, client_timeout_sec: 360 };
+  WAKE_KEYS.forEach(k => $(`#${k}`).value = cfg.wake_on?.[k] ?? defaults[k]);
+  $("#poll_interval").value = cfg.poll_interval ?? 10;
+  $("#log_level").value = (cfg.log_level || "INFO").toUpperCase();
+  $("#resume_wake").checked = !cfg.reset_state_on_resume;
+  $("#clients").innerHTML = "";
+  (cfg.clients || []).forEach(c => addClientCard(c));
+  dirty = false;
+  const m = $("#save-msg");
+  m.className = "msg muted";
+  m.textContent = meta.exists ? `Editing ${meta.path}. Changes take effect as soon as you save.`
+                              : `No config yet. Fill this in and Save to create ${meta.path}.`;
+  if (!meta.exists) showTab("setup");
+}
+
+$("#tab-setup").addEventListener("input", markDirty);
+$("#add-client").addEventListener("click", () => { const card = addClientCard(); $(".f-name", card).focus(); markDirty(); });
+$("#reload-config").addEventListener("click", () => { if (!dirty || confirm("Discard unsaved changes?")) loadConfig(); });
+
+$("#test-nut").addEventListener("click", async () => {
+  const out = $("#nut-result"); out.className = "result"; out.textContent = "Contacting UPS…";
+  try {
+    const r = await api("/api/test/nut", { method: "POST", body: { ups: $("#nut-ups").value.trim() } });
+    showResult(out, true, `Connected${r.model ? " to " + r.model : ""}: ${r.status}, battery ${r.battery ?? "?"}%`);
+  } catch (e) { showResult(out, false, e.message); }
+});
+
+$("#save-config").addEventListener("click", async () => {
+  const m = $("#save-msg"), btn = $("#save-config");
+  btn.disabled = true; m.className = "msg"; m.textContent = "Saving…";
+  try {
+    await api("/api/config", { method: "PUT", body: collectConfig() });
+    await loadConfig();
+    m.className = "msg"; m.style.color = "var(--ok)"; m.textContent = "Saved. WOLNUT reloaded the new settings.";
+    setTimeout(() => { m.style.color = ""; }, 4000);
+    refreshStatus();
+  } catch (e) {
+    m.className = "msg"; m.style.color = "var(--bad)"; m.textContent = `Not saved: ${e.message}`;
+  } finally { btn.disabled = false; }
+});
+
+window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+// ---------- logs ----------
+let lastLogId = 0;
+async function refreshLogs() {
+  try {
+    const lines = await api(`/api/logs?after=${lastLogId}`);
+    if (!lines.length) return;
+    const box = $("#logs");
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    box.insertAdjacentHTML("beforeend", lines.map(l =>
+      `<div class="log-${l.level}">${new Date(l.time * 1000).toLocaleTimeString()}  ${l.level.padEnd(7)} ${esc(l.message)}</div>`).join(""));
+    lastLogId = lines[lines.length - 1].id;
+    while (box.childElementCount > 1000) box.firstElementChild.remove();
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  } catch {}
+}
+
+// ---------- boot ----------
+(async () => {
+  let tab = "dashboard";
+  try { tab = localStorage.getItem("wolnut-tab") || tab; } catch {}
+  showTab(tab);
+  try { await loadConfig(); } catch (e) { $("#save-msg").textContent = `Couldn't load config: ${e.message}`; }
+  refreshStatus(); refreshLogs();
+  setInterval(refreshStatus, 3000);
+  setInterval(refreshLogs, 3000);
+})();
+</script>
+</body>
+</html>
