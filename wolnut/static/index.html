@@ -199,7 +199,7 @@
           <option value="wol">Wake-on-LAN</option>
           <option value="idrac">Dell iDRAC (Redfish)</option>
           <option value="ilo">HPE iLO (Redfish)</option>
-          <option value="ipmi">IPMI (Supermicro, etc.)</option>
+          <option value="ipmi">IPMI (Supermicro, ASUS, other BMCs)</option>
         </select>
       </div>
       <div><label>Host <span class="opt">(OS address, pinged)</span></label>
@@ -215,6 +215,11 @@
       <div class="only-bmc"><label>BMC username</label><input class="f-username" autocomplete="off"></div>
       <div class="only-bmc"><label>BMC password</label><input class="f-password" type="password" autocomplete="new-password"></div>
       <div class="only-redfish"><label class="check"><input type="checkbox" class="f-verify_ssl"> Verify TLS certificate</label></div>
+      <div class="only-bmc" style="grid-column: 1 / -1">
+        <button class="btn c-bmc">Test login</button>
+        <span class="help" style="margin-left:8px">Logs in and reads the power state. It never turns anything on or off.</span>
+        <div class="result c-bmc-result"></div>
+      </div>
     </div>
   </div>
 </template>
@@ -347,6 +352,21 @@ function addClientCard(c = {}) {
     try { const r = await api("/api/test/ping", { method: "POST", body: { host: $(".f-host", card).value } });
           showResult(out, r.online, r.online ? "Responds to ping" : "No reply"); }
     catch (e) { showResult(out, false, e.message); }
+  });
+  $(".c-bmc", card).addEventListener("click", async () => {
+    const out = $(".c-bmc-result", card), btn = $(".c-bmc", card);
+    out.className = "result c-bmc-result"; out.textContent = "Logging in to the BMC…"; btn.disabled = true;
+    const body = {
+      type: $(".f-type", card).value,
+      ipmi_host: $(".f-ipmi_host", card).value.trim(),
+      username: $(".f-username", card).value.trim(),
+      password: $(".f-password", card).value,
+      verify_ssl: $(".f-verify_ssl", card).checked,
+      _orig_name: card.dataset.origName || undefined,
+    };
+    try { const r = await api("/api/test/bmc", { method: "POST", body }); showResult(out, true, r.message); }
+    catch (e) { showResult(out, false, e.message); }
+    finally { btn.disabled = false; }
   });
   $(".c-mac", card).addEventListener("click", async () => {
     const out = $(".c-mac-result", card); out.textContent = "Looking up…"; out.className = "result c-mac-result";

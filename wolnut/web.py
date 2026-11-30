@@ -9,6 +9,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 
 from wolnut import status
 from wolnut.client import create_client_config
+from wolnut.client.probe import probe_bmc
 from wolnut.config import (
     CLIENT_TYPES,
     LOG_LEVELS,
@@ -205,6 +206,41 @@ def api_test_mac():
     if not mac:
         return _err(f"Could not find a MAC for {host}. It must be online and on the same subnet.")
     return jsonify({"ok": True, "mac": mac})
+
+
+@app.post("/api/test/bmc")
+def api_test_bmc():
+    """Log in to a client's BMC and read (never change) its power state."""
+    try:
+        body = _json_body()
+    except ValueError as e:
+        return _err(str(e))
+    kind = body.get("type")
+    bmc = str(body.get("ipmi_host", "")).strip()
+    username = str(body.get("username", "")).strip()
+    password = body.get("password") or ""
+    if kind not in ("idrac", "ilo", "ipmi"):
+        return _err("Pick iDRAC, iLO or IPMI to test a BMC login")
+    if not SAFE_HOST.match(bmc):
+        return _err("Enter the BMC address")
+    if not username:
+        return _err("Enter the BMC username")
+    if password == MASK:
+        # Use the saved password, but only toward the BMC it was saved for,
+        # so it can't be sent to some other address.
+        saved = next((c for c in (load_raw_config() or {}).get("clients", [])
+                      if c.get("name") == body.get("_orig_name")), None) or {}
+        if saved.get("ipmi_host") != bmc:
+            return _err("The BMC address changed. Re-enter the password to test it.")
+        password = saved.get("password") or ""
+    if not password:
+        return _err("Enter the BMC password")
+
+    ok, message = probe_bmc(kind, bmc, username, password, bool(body.get("verify_ssl")))
+    logger.info("BMC login test for %s (%s): %s", bmc, kind, message)
+    if not ok:
+        return _err(message)
+    return jsonify({"ok": True, "message": message})
 
 
 @app.post("/api/wake")
